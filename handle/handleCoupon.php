@@ -123,6 +123,7 @@ if ($discountType !== 'fixed' && $discount <= 1) {
 }
 
 $_SESSION['coupon'] = [
+    'id' => isset($coupon['id']) ? (int) $coupon['id'] : null,
     'code' => $code,
     'discount' => $discount,
     'discount_type' => $discountType === 'fixed' ? 'fixed' : 'percent',
