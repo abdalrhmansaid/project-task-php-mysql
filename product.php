@@ -1,19 +1,30 @@
 
 <?php
 require_once 'config/db.php';
-$id = $_GET['id'] ?? 0;
+$id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
-$sql = "select products.* , categories.name as category_name 
-from products 
-join categories 
+if (!$id) {
+    header('Location: shop.php');
+    exit;
+}
+
+$sql = "select products.* , categories.name as category_name
+from products
+join categories
 ON products.category_id = categories.id
-where products.id = $id";
+where products.id = ? and products.is_active = 1
+limit 1";
 
+$stmt = mysqli_prepare($conn, $sql);
+mysqli_stmt_bind_param($stmt, "i", $id);
+mysqli_stmt_execute($stmt);
+$result = mysqli_stmt_get_result($stmt);
+$product = mysqli_fetch_assoc($result);
 
-
-$result = mysqli_query($conn  , $sql);
-
-$product = mysqli_fetch_assoc($result); 
+if (!$product) {
+    header('Location: shop.php');
+    exit;
+}
 
 
 
