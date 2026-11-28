@@ -22,7 +22,7 @@ if (!isset($_SESSION['cart'][$id])) {
     exit;
 }
 
-$sql = "SELECT quantity FROM products WHERE id = ?";
+$sql = "SELECT id, title, price, image, quantity FROM products WHERE id = ? AND is_active = 1 LIMIT 1";
 $stmt = mysqli_prepare($conn, $sql);
 
 mysqli_stmt_bind_param($stmt, "i", $id);
@@ -36,7 +36,12 @@ if (!$product) {
 } elseif ($quantity > $product['quantity']) {
     $_SESSION['errors'] = ['Requested quantity is not available'];
 } else {
-    $_SESSION['cart'][$id]['cart_quantity'] = $quantity;
+    $_SESSION['cart'][$id] = [
+        'title' => $product['title'],
+        'price' => (float) $product['price'],
+        'image' => $product['image'] ?? '',
+        'cart_quantity' => $quantity,
+    ];
     $_SESSION['success'] = ['Cart updated successfully'];
 }
 
