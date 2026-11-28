@@ -19,6 +19,69 @@ if (!isset($_SESSION['logged_user'])) {
 }
 
 $errors = [];
+$cartItems = [];
+$subTotal = 0;
+
+foreach ($_SESSION['cart'] as $id => $item) {
+    $productId = (int) $id;
+    $quantity = is_array($item)
+        ? (int) ($item['cart_quantity'] ?? $item['quantity'] ?? 1)
+        : (int) $item;
+
+    if ($productId <= 0 || $quantity < 1) {
+        continue;
+    }
+
+    $stmt = $conn->prepare('SELECT id, title, price, quantity FROM products WHERE id = ? AND is_active = 1 LIMIT 1');
+    $stmt->bind_param('i', $productId);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $product = $result ? $result->fetch_assoc() : null;
+
+    if (!$product) {
+        $errors[] = 'One of the products in your cart is no longer available.';
+        continue;
+    }
+
+    if ($quantity > (int) $product['quantity']) {
+        $errors[] = 'Requested quantity is not available for ' . $product['title'] . '.';
+        continue;
+    }
+
+    $cartItems[] = [
+        'id' => $productId,
+        'title' => $product['title'],
+        'price' => (float) $product['price'],
+        'cart_quantity' => $quantity,
+    ];
+
+    $subTotal += (float) $product['price'] * $quantity;
+}
+
+if (empty($cartItems) && empty($errors)) {
+    header('Location: shop.php');
+    exit();
+}
+
+$couponDiscount = 0;
+if (isset($_SESSION['coupon'])) {
+    $discountValue = (float) ($_SESSION['coupon']['discount_value'] ?? $_SESSION['coupon']['discount'] ?? 0);
+    $discountType = strtolower((string) ($_SESSION['coupon']['discount_type'] ?? 'percent'));
+
+    if ($discountType === 'fixed') {
+        $couponDiscount = min($subTotal, $discountValue);
+    } else {
+        if ($discountValue <= 1) {
+            $discountValue *= 100;
+        }
+        $couponDiscount = $subTotal * ($discountValue / 100);
+    }
+}
+
+$shipping = 50;
+$afterDiscount = $subTotal - $couponDiscount;
+$tax = $afterDiscount * 0.14;
+$total = $afterDiscount + $shipping + $tax;
 
 if (isset($_POST['confirm_order'])) {
 
@@ -62,26 +125,7 @@ if (isset($_POST['confirm_order'])) {
     // Save order if there are no errors
     if (empty($errors)) {
 
-        $subTotal = 0;
-
-        foreach ($_SESSION['cart'] as $item) {
-            $subTotal += $item['price'] * $item['cart_quantity'];
-        }
-
-        // Coupon discount
-        $couponDiscount = 0;
-
-        if (isset($_SESSION['coupon'])) {
-            $couponDiscount = $subTotal * ($_SESSION['coupon']['discount'] / 100);
-        }
-
-        // Calculate total
-        $shipping = 50;
-        $afterDiscount = $subTotal - $couponDiscount;
-        $tax = $afterDiscount * 0.14;
-        $total = $afterDiscount + $shipping + $tax;
-
-        $userId = $_SESSION['logged_user']['id'];
+        $userId = (int) $_SESSION['logged_user']['id'];
 
         try {
 
@@ -138,11 +182,13 @@ if (isset($_POST['confirm_order'])) {
 
             $itemStmt = mysqli_prepare($conn, $itemSql);
 
-            foreach ($_SESSION['cart'] as $productId => $item) {
+            $stockStmt = mysqli_prepare($conn, 'UPDATE products SET quantity = quantity - ? WHERE id = ? AND quantity >= ?');
 
+            foreach ($cartItems as $item) {
+                $productId = (int) $item['id'];
                 $productTitle = $item['title'];
-                $quantity = $item['cart_quantity'];
-                $unitPrice = $item['price'];
+                $quantity = (int) $item['cart_quantity'];
+                $unitPrice = (float) $item['price'];
 
                 mysqli_stmt_bind_param(
                     $itemStmt,
@@ -155,6 +201,20 @@ if (isset($_POST['confirm_order'])) {
                 );
 
                 mysqli_stmt_execute($itemStmt);
+
+                mysqli_stmt_bind_param($stockStmt, "iii", $quantity, $productId, $quantity);
+                mysqli_stmt_execute($stockStmt);
+
+                if (mysqli_stmt_affected_rows($stockStmt) !== 1) {
+                    throw new RuntimeException('Stock changed while placing the order.');
+                }
+            }
+
+            if (!empty($_SESSION['coupon']['id'])) {
+                $couponId = (int) $_SESSION['coupon']['id'];
+                $couponStmt = mysqli_prepare($conn, 'UPDATE coupons SET used_count = used_count + 1 WHERE id = ?');
+                mysqli_stmt_bind_param($couponStmt, "i", $couponId);
+                mysqli_stmt_execute($couponStmt);
             }
 
             // Commit transaction
@@ -166,7 +226,7 @@ if (isset($_POST['confirm_order'])) {
 
             $_SESSION['success'] = ['Order confirmed successfully'];
 
-            header('Location: shop.php');
+            header('Location: myOrders.php');
             exit();
 
         } catch (Throwable $e) {
