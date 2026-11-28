@@ -1,5 +1,6 @@
 <?php
 include 'inc/header.php';
+require_once 'config/db.php';
 
 $cart = $_SESSION['cart'] ?? [];
 $subTotal = 0;
@@ -19,9 +20,6 @@ foreach ($cart as $id => $item) {
     if (is_array($item)) {
         $quantity = (int) ($item['cart_quantity'] ?? $item['quantity'] ?? 1);
 
-        if (isset($item['price'], $item['title'], $item['image'])) {
-            $product = $item;
-        }
     } else {
         $quantity = (int) $item;
     }
@@ -48,7 +46,7 @@ foreach ($cart as $id => $item) {
         'title' => $product['title'] ?? 'Product',
         'price' => (float) ($product['price'] ?? 0),
         'image' => $product['image'] ?? '',
-        'cart_quantity' => max(1, $quantity),
+        'cart_quantity' => min($quantity, max(1, (int) ($product['quantity'] ?? $quantity))),
     ];
 }
 
@@ -74,7 +72,7 @@ $_SESSION['cart'] = $cart;
 
 
         <tbody>
-
+    
 
 
 
@@ -169,10 +167,20 @@ $_SESSION['cart'] = $cart;
         $couponDiscount = 0;
 
 if (isset($_SESSION['coupon'])) {
-    $couponDiscount = $subTotal * (($_SESSION['coupon']['discount'] ?? 0) / 100);
+    $discountValue = (float) ($_SESSION['coupon']['discount_value'] ?? $_SESSION['coupon']['discount'] ?? 0);
+    $discountType = strtolower((string) ($_SESSION['coupon']['discount_type'] ?? 'percent'));
+
+    if ($discountType === 'fixed') {
+        $couponDiscount = min($subTotal, $discountValue);
+    } else {
+        if ($discountValue <= 1) {
+            $discountValue *= 100;
+        }
+        $couponDiscount = $subTotal * ($discountValue / 100);
+    }
 }
 
-$shipping = 50;
+$shipping = $subTotal > 0 ? 50 : 0;
 
 $afterDiscount = $subTotal - $couponDiscount;
 
