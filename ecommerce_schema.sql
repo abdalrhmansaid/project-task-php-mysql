@@ -70,3 +70,26 @@ CREATE TABLE order_items (
         REFERENCES products(id)
         ON UPDATE CASCADE ON DELETE RESTRICT
 ) ;
+
+CREATE TABLE IF NOT EXISTS coupons (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(50) NOT NULL,
+    discount_type ENUM('percent', 'fixed') NOT NULL DEFAULT 'percent',
+    discount_value DECIMAL(10,2) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    expires_at DATETIME NULL,
+    usage_limit INT UNSIGNED NULL,
+    used_count INT UNSIGNED NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_coupons_code (code)
+);
+
+INSERT INTO coupons (code, discount_type, discount_value, is_active)
+VALUES
+    ('SAVE10', 'percent', 10.00, TRUE),
+    ('WELCOME10', 'percent', 10.00, TRUE)
+ON DUPLICATE KEY UPDATE
+    discount_type = VALUES(discount_type),
+    discount_value = VALUES(discount_value),
+    is_active = VALUES(is_active);
